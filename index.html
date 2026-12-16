@@ -7,6 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230a0a0a' stroke='%23ff1e1e' stroke-width='6'/%3E%3Ctext x='50' y='67' font-family='monospace' font-size='50' font-weight='bold' fill='%23ff1e1e' text-anchor='middle'%3EJD%3C/text%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
 
@@ -163,7 +165,7 @@
             overflow: hidden;
         }
 
-        .glitch-btn:hover {
+        .glitch-btn:hover, .glitch-btn.gesture-hover {
             background: var(--neon-red);
             color: #000;
             box-shadow: 0 0 15px var(--neon-red);
@@ -179,19 +181,97 @@
             transition: all 0.3s ease;
         }
         
-        .tag:hover {
+        .tag:hover, .tag.gesture-hover {
             background: rgba(255, 0, 60, 0.4);
             border-color: var(--neon-red);
             box-shadow: 0 0 8px var(--neon-red);
             transform: translateY(-2px);
         }
+
+        #motion-control-panel {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+        }
+
+        #motion-toggle-btn {
+            padding: 8px 14px;
+            font-size: 0.8rem;
+            letter-spacing: 1.5px;
+            border: 1px solid var(--neon-red);
+            background: rgba(5, 10, 22, 0.85);
+            color: #fff;
+            border-radius: 4px;
+            box-shadow: 0 0 12px rgba(255, 0, 60, 0.35);
+            transition: all 0.25s ease;
+            font-family: 'Share Tech Mono', monospace;
+        }
+
+        #motion-toggle-btn:hover, #motion-toggle-btn.active {
+            background: var(--neon-red);
+            color: #000;
+            font-weight: bold;
+            box-shadow: 0 0 18px var(--neon-red);
+        }
+
+        #motion-hud-status {
+            display: none;
+            background: rgba(5, 10, 22, 0.85);
+            border: 1px solid rgba(255, 0, 60, 0.55);
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 0.72rem;
+            color: #ddd;
+            text-align: right;
+            backdrop-filter: blur(4px);
+        }
+
+        #guitar-msg-toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10000;
+            padding: 6px 16px;
+            border: 1px solid var(--neon-red);
+            background: rgba(5, 10, 22, 0.9);
+            color: #fff;
+            font-size: 0.85rem;
+            letter-spacing: 2px;
+            border-radius: 4px;
+            box-shadow: 0 0 15px rgba(255, 0, 60, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+
+        #hand-camera-video {
+            display: none;
+        }
     </style>
 </head>
-<body>
+    <body>
     <canvas id="cyber-bg"></canvas>
     <canvas id="effects-canvas"></canvas>
     <div id="main-cursor-dot"></div>
     <div id="swarm-container"></div>
+
+    <div id="motion-control-panel">
+        <button id="motion-toggle-btn" class="interactive">
+            <i class="fas fa-hand-paper mr-1"></i> MOTION: OFF
+        </button>
+        <div id="motion-hud-status">
+            <div id="motion-status-text" class="text-red-400">BOOTING SENSOR...</div>
+            <div class="text-gray-400 mt-0.5">INDEX: MOVE | PINCH: CLICK | WAVE: GUITAR</div>
+        </div>
+    </div>
+    <div id="guitar-msg-toast"></div>
+    <video id="hand-camera-video" playsinline></video>
 
     <div class="content-wrapper">
         <div class="hacker-card interactive">
@@ -250,12 +330,13 @@
             <div class="mt-6 text-sm text-red-500 animate-pulse">root@jd-universe:~# _</div>
         </div>
     </div>
-        <script>
+
+    <script>
         (function () {
             const bgCanvas = document.getElementById('cyber-bg');
             const bgCtx = bgCanvas.getContext('2d');
             let bgWidth, bgHeight, bgParticles = [], codeLines = [], circuitPulses = [];
-            let bgMouse = { x: null, y: null };
+            window.bgMouse = { x: null, y: null };
 
             const bioCodeSnippets = [
                 "USER=Shaikh_Javeed  HANDLE=@JD  SYSTEM=ProfileOS",
@@ -285,9 +366,9 @@
             }
 
             window.addEventListener('resize', resizeBg);
-            window.addEventListener('mousemove', (e) => { bgMouse.x = e.clientX; bgMouse.y = e.clientY; });
-            window.addEventListener('touchmove', (e) => { if (e.touches && e.touches[0]) { bgMouse.x = e.touches[0].clientX; bgMouse.y = e.touches[0].clientY; } }, { passive: true });
-            window.addEventListener('mouseout', () => { bgMouse.x = null; bgMouse.y = null; });
+            window.addEventListener('mousemove', (e) => { window.bgMouse.x = e.clientX; window.bgMouse.y = e.clientY; });
+            window.addEventListener('touchmove', (e) => { if (e.touches && e.touches[0]) { window.bgMouse.x = e.touches[0].clientX; window.bgMouse.y = e.touches[0].clientY; } }, { passive: true });
+            window.addEventListener('mouseout', () => { window.bgMouse.x = null; window.bgMouse.y = null; });
 
             class BgParticle {
                 constructor() {
@@ -442,13 +523,13 @@
                             bgCtx.stroke();
                         }
                     }
-                    if (bgMouse.x !== null && bgMouse.y !== null) {
-                        const dxm = bgParticles[i].x - bgMouse.x, dym = bgParticles[i].y - bgMouse.y;
+                    if (window.bgMouse.x !== null && window.bgMouse.y !== null) {
+                        const dxm = bgParticles[i].x - window.bgMouse.x, dym = bgParticles[i].y - window.bgMouse.y;
                         const distM = Math.sqrt(dxm * dxm + dym * dym);
                         if (distM < 250) {
                             bgCtx.beginPath();
                             bgCtx.moveTo(bgParticles[i].x, bgParticles[i].y);
-                            bgCtx.lineTo(bgMouse.x, bgMouse.y);
+                            bgCtx.lineTo(window.bgMouse.x, window.bgMouse.y);
                             bgCtx.strokeStyle = `rgba(255, 185, 200, ${(1 - distM / 250)})`;
                             bgCtx.lineWidth = 1.8;
                             bgCtx.stroke();
@@ -469,7 +550,8 @@
             resizeBg();
             requestAnimationFrame(animateBg);
         })();
-            </script>    <script>
+    </script>
+            <script>
         const cursorDot = document.getElementById('main-cursor-dot');
         const canvas = document.getElementById('effects-canvas');
         const ctx = canvas.getContext('2d');
@@ -506,10 +588,32 @@
 
         function updateCursorAndTrail(x, y) {
             mouse.x = x; mouse.y = y;
+            if (window.bgMouse) {
+                window.bgMouse.x = x;
+                window.bgMouse.y = y;
+            }
             cursorDot.style.transform = `translate(${mouse.x}px, ${mouse.y}px)`;
             trailCoords.push({ x: mouse.x, y: mouse.y });
             if (trailCoords.length > TRAIL_LENGTH) trailCoords.shift();
             if (Math.random() > 0.4) particles.push(new Particle(mouse.x, mouse.y));
+        }
+
+        function triggerRippleAndClick(x, y, triggerDomClick = false) {
+            const ripple = document.createElement('div');
+            ripple.classList.add('ripple');
+            ripple.style.left = `${x}px`;
+            ripple.style.top = `${y}px`;
+            document.body.appendChild(ripple);
+            for (let i = 0; i < 15; i++) particles.push(new Particle(x, y, true));
+            setTimeout(() => ripple.remove(), 600);
+
+            if (triggerDomClick) {
+                const targetEl = document.elementFromPoint(x, y);
+                if (targetEl) {
+                    const clickable = targetEl.closest('a, button, .tag');
+                    if (clickable) clickable.click();
+                }
+            }
         }
 
         window.addEventListener('mousemove', (e) => updateCursorAndTrail(e.clientX, e.clientY));
@@ -522,13 +626,7 @@
         });
 
         window.addEventListener('click', (e) => {
-            const ripple = document.createElement('div');
-            ripple.classList.add('ripple');
-            ripple.style.left = `${e.clientX}px`;
-            ripple.style.top = `${e.clientY}px`;
-            document.body.appendChild(ripple);
-            for (let i = 0; i < 15; i++) particles.push(new Particle(e.clientX, e.clientY, true));
-            setTimeout(() => ripple.remove(), 600);
+            triggerRippleAndClick(e.clientX, e.clientY, false);
         });
 
         class Particle {
@@ -584,8 +682,216 @@
             requestAnimationFrame(animate);
         }
         animate();
+
+        (function () {
+            const toggleBtn = document.getElementById('motion-toggle-btn');
+            const statusHud = document.getElementById('motion-hud-status');
+            const statusText = document.getElementById('motion-status-text');
+            const guitarToast = document.getElementById('guitar-msg-toast');
+            const videoEl = document.getElementById('hand-camera-video');
+
+            let isMotionOn = false;
+            let cameraObj = null;
+            let handsObj = null;
+            let audioCtx = null;
+
+            let smoothX = window.innerWidth / 2;
+            let smoothY = window.innerHeight / 2;
+            let prevX = smoothX;
+            let prevY = smoothY;
+            let pinched = false;
+            let lastStrum = 0;
+            let hoveredTarget = null;
+            let toastTimer = null;
+
+            const chords = [
+                { name: "E MINOR", notes: [82.41, 123.47, 164.81, 196.00, 246.94, 329.63] },
+                { name: "G MAJOR", notes: [98.00, 123.47, 146.83, 196.00, 246.94, 392.00] },
+                { name: "D MAJOR", notes: [146.83, 220.00, 293.66, 369.99] },
+                { name: "C MAJOR", notes: [130.81, 164.81, 196.00, 261.63, 329.63] },
+                { name: "A MINOR", notes: [110.00, 164.81, 220.00, 261.63, 329.63] }
+            ];
+
+            function ensureAudio() {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            }
+
+            function strumGuitar(chordIdx, down = true) {
+                ensureAudio();
+                const chord = chords[chordIdx % chords.length];
+                const seq = down ? chord.notes : [...chord.notes].reverse();
+                const now = audioCtx.currentTime;
+
+                seq.forEach((freq, idx) => {
+                    const t = now + idx * 0.03;
+                    const osc1 = audioCtx.createOscillator();
+                    const osc2 = audioCtx.createOscillator();
+                    const filter = audioCtx.createBiquadFilter();
+                    const gain = audioCtx.createGain();
+
+                    osc1.type = 'sawtooth';
+                    osc2.type = 'triangle';
+                    osc1.frequency.setValueAtTime(freq, t);
+                    osc2.frequency.setValueAtTime(freq * 2, t);
+
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(2300, t);
+                    filter.frequency.exponentialRampToValueAtTime(300, t + 1.3);
+
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, t + 1.5);
+
+                    osc1.connect(filter);
+                    osc2.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    osc1.start(t);
+                    osc2.start(t);
+                    osc1.stop(t + 1.55);
+                    osc2.stop(t + 1.55);
+                });
+
+                guitarToast.innerHTML = `<i class="fas fa-guitar text-red-500 mr-2"></i>GUITAR: ${chord.name}`;
+                guitarToast.style.opacity = '1';
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => { guitarToast.style.opacity = '0'; }, 1050);
+            }
+
+            function updateHoverState(x, y) {
+                const el = document.elementFromPoint(x, y);
+                const interactiveEl = el ? el.closest('a, button, .tag') : null;
+                if (hoveredTarget && hoveredTarget !== interactiveEl) {
+                    hoveredTarget.classList.remove('gesture-hover');
+                    cursorDot.classList.remove('hovered');
+                }
+                if (interactiveEl) {
+                    interactiveEl.classList.add('gesture-hover');
+                    cursorDot.classList.add('hovered');
+                }
+                hoveredTarget = interactiveEl;
+            }
+
+            function onResults(results) {
+                if (!isMotionOn) return;
+
+                if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    statusText.textContent = "HAND LOCKED // ACTIVE";
+                    statusText.className = "text-green-400";
+
+                    const lm = results.multiHandLandmarks[0];
+                    const indexTip = lm[8];
+                    const thumbTip = lm[4];
+
+                    const targetX = (1 - indexTip.x) * window.innerWidth;
+                    const targetY = indexTip.y * window.innerHeight;
+
+                    smoothX += (targetX - smoothX) * 0.35;
+                    smoothY += (targetY - smoothY) * 0.35;
+
+                    updateCursorAndTrail(smoothX, smoothY);
+                    updateHoverState(smoothX, smoothY);
+
+                    const dx = smoothX - prevX;
+                    const dy = smoothY - prevY;
+                    const speed = Math.hypot(dx, dy);
+                    const now = Date.now();
+
+                    if (speed > 42 && (now - lastStrum) > 360) {
+                        const zone = Math.min(chords.length - 1, Math.floor((smoothX / window.innerWidth) * chords.length));
+                        strumGuitar(zone, dy >= 0);
+                        for (let i = 0; i < 8; i++) particles.push(new Particle(smoothX, smoothY, true));
+                        lastStrum = now;
+                    }
+
+                    prevX = smoothX;
+                    prevY = smoothY;
+
+                    const pinchDist = Math.hypot(indexTip.x - thumbTip.x, indexTip.y - thumbTip.y);
+                    if (pinchDist < 0.045) {
+                        if (!pinched) {
+                            pinched = true;
+                            triggerRippleAndClick(smoothX, smoothY, true);
+                            const zone = Math.min(chords.length - 1, Math.floor((smoothX / window.innerWidth) * chords.length));
+                            strumGuitar(zone, true);
+                        }
+                    } else {
+                        pinched = false;
+                    }
+                } else {
+                    statusText.textContent = "SHOW HAND IN CAMERA...";
+                    statusText.className = "text-yellow-400";
+                }
+            }
+
+            async function enableMotion() {
+                ensureAudio();
+                statusHud.style.display = 'block';
+                statusText.textContent = "LOADING AI SENSOR...";
+                statusText.className = "text-red-400";
+
+                if (!handsObj) {
+                    handsObj = new Hands({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                    });
+                    handsObj.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.65,
+                        minTrackingConfidence: 0.65
+                    });
+                    handsObj.onResults(onResults);
+                }
+
+                cameraObj = new Camera(videoEl, {
+                    onFrame: async () => {
+                        if (isMotionOn && handsObj) {
+                            await handsObj.send({ image: videoEl });
+                        }
+                    },
+                    width: 640,
+                    height: 480
+                });
+
+                try {
+                    await cameraObj.start();
+                    isMotionOn = true;
+                    toggleBtn.classList.add('active');
+                    toggleBtn.innerHTML = `<i class="fas fa-hand-paper mr-1"></i> MOTION: ON`;
+                    strumGuitar(0, true);
+                } catch (err) {
+                    statusText.textContent = "CAMERA BLOCKED / HTTPS REQ";
+                    isMotionOn = false;
+                }
+            }
+
+            function disableMotion() {
+                isMotionOn = false;
+                if (cameraObj) {
+                    cameraObj.stop();
+                }
+                if (hoveredTarget) {
+                    hoveredTarget.classList.remove('gesture-hover');
+                    hoveredTarget = null;
+                }
+                toggleBtn.classList.remove('active');
+                toggleBtn.innerHTML = `<i class="fas fa-hand-paper mr-1"></i> MOTION: OFF`;
+                statusHud.style.display = 'none';
+            }
+
+            toggleBtn.addEventListener('click', () => {
+                if (!isMotionOn) enableMotion();
+                else disableMotion();
+            });
+        })();
     </script>
 </body>
 </html>
 
-            
+        
